@@ -1,0 +1,1 @@
+#database connection and session management for Course Ready

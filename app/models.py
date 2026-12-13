@@ -1,0 +1,1 @@
+#SQLAlchemy database models for courses, users and bookings

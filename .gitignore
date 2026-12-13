@@ -1,0 +1,40 @@
+#python cache files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+#virtual environments
+venv/
+.venv/
+env/
+
+#environment variables
+.env
+.env.*
+!.env.example
+
+#database files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+#log files
+*.log
+
+#testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+#VS Code settings
+.vscode/
+
+#macOS files
+.DS_Store
+
+#AWS credentials and private keys
+.aws/
+*.pem
+*.key
