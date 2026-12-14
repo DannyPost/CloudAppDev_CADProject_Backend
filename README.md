@@ -1,8 +1,8 @@
-# CourseReady - Backend
+# Course Ready Backend
 
 ## Project Overview
 
-CourseReady is a cloud-based course booking and management application
+CourseReady is a cloud based course booking and management application
 that allows students to browse and book courses, while providing tutors
 with the ability to create and manage their courses.
 

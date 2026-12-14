@@ -2,26 +2,10 @@
 #Reference: CAD_backend_app-with-rds
 #CAD_backend_app-main/tests/test_endpoints.py
 
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
-
-
-#create a temporary database for testing
-@pytest.fixture(scope="module")
-def client():
-    with TemporaryDirectory() as folder:
-        url = f"sqlite:///{folder}/test.db"
-
-        with patch.dict("os.environ", DATABASE_URL=url):
-            from app.main import app, engine
-
-            with TestClient(app) as test_client:
-                yield test_client
-
-            engine.dispose()
 
 
 #sample course data for testing
@@ -29,7 +13,7 @@ payload = {
     "name": "Intermediate Spanish",
     "description": "Conversation",
     "price": "45.50",
-    "capacity": 12
+    "capacity": 12,
 }
 
 
@@ -42,17 +26,20 @@ def test_root(client):
 
 
 #test CRUD operations and course search
-def test_course_lifecycle(client):
+def test_course_lifecycle(client, tutor):
+
+    #retrieve the authenticated tutor ID
+    owner = client.get("/users/me", headers=tutor).json()["id"]
 
     #CREATE - Create a new course
-    response = client.post("/courses/", json=payload)
+    response = client.post("/courses/", json=payload, headers=tutor)
 
     assert response.status_code == 201
 
     course = response.json()
     path = f"/courses/{course['id']}"
 
-    assert course == dict(payload, id=course["id"])
+    assert course == dict(payload, id=course["id"], tutor_id=owner)
 
     #READ - Retrieve an individual course
     assert client.get(path).json() == course
@@ -66,22 +53,25 @@ def test_course_lifecycle(client):
     #SEARCH - Search for a course that does not exist
     assert client.get("/search/woodwork").json() == []
 
+    #retrieve courses belonging to the authenticated tutor
+    assert client.get("/courses/mine", headers=tutor).json() == [course]
+
     #UPDATE - Update course capacity and price
     updated = dict(payload, capacity=15, price="0.00")
 
-    assert client.put(path, json=updated).status_code == 200
-    assert client.get(path).json() == dict(updated, id=course["id"])
+    assert client.put(path, json=updated, headers=tutor).status_code == 200
+    assert client.get(path).json() == dict(course, capacity=15, price="0.00")
 
     #DELETE - Delete the course
-    assert client.delete(path).status_code == 200
+    assert client.delete(path, headers=tutor).status_code == 200
 
     #check that the deleted course cannot be accessed
     assert client.get(path).status_code == 404
-    assert client.put(path, json=payload).status_code == 404
-    assert client.delete(path).status_code == 404
+    assert client.put(path, json=payload, headers=tutor).status_code == 404
+    assert client.delete(path, headers=tutor).status_code == 404
 
 
-# Test invalid course inputs
+#test invalid course inputs
 @pytest.mark.parametrize("changes", [
     {"name": "   "},
     {"name": "x" * 101},
@@ -90,14 +80,107 @@ def test_course_lifecycle(client):
     {"price": "2.555"},
     {"capacity": 0},
     {"capacity": 1.5},
+    {"tutor_id": 99},
 ])
-def test_invalid_course(client, changes):
-    response = client.post("/courses/", json={**payload, **changes})
+def test_invalid_course(client, tutor, changes):
+    data = {**payload, **changes}
+    result = client.post("/courses/", json=data, headers=tutor)
 
-    assert response.status_code == 422
+    assert result.status_code == 422
 
 
-# Test invalid pagination parameters
+#test invalid pagination parameters
 def test_invalid_pagination(client):
     assert client.get("/courses/?skip=-1").status_code == 422
     assert client.get("/courses/?limit=101").status_code == 422
+
+
+#test that guests cannot manage courses
+def test_guests_cannot_manage_courses(client):
+    assert client.post("/courses/", json=payload).status_code == 401
+    assert client.put("/courses/1", json=payload).status_code == 401
+    assert client.delete("/courses/1").status_code == 401
+    assert client.get("/courses/mine").status_code == 401
+
+
+#test that students can only browse courses
+def test_students_can_only_browse(client, tutor, sign_in):
+
+    #create a course using a tutor account
+    course = client.post("/courses/", json=payload, headers=tutor).json()
+    path = f"/courses/{course['id']}"
+
+    #sign in as a student
+    student = sign_in("student", "student@example.com")
+
+    #check that students can view courses
+    assert client.get(path, headers=student).json() == course
+
+    #check that students cannot manage courses
+    assert client.get("/courses/mine", headers=student).status_code == 403
+
+    result = client.post("/courses/", json=payload, headers=student)
+
+    assert result.status_code == 403
+    assert client.put(path, json=payload, headers=student).status_code == 403
+    assert client.delete(path, headers=student).status_code == 403
+
+
+#test that tutors cannot manage another tutor's course
+def test_other_tutor_cannot_manage_course(client, tutor, sign_in):
+
+    #create a course using the first tutor account
+    course = client.post("/courses/", json=payload, headers=tutor).json()
+    path = f"/courses/{course['id']}"
+
+    #sign in using another tutor account
+    other = sign_in("tutor", "another@example.com")
+
+    assert client.get("/courses/mine", headers=other).json() == []
+
+    #attempt to update and delete another tutor's course
+    edits = dict(payload, price="1.00")
+
+    assert client.put(path, json=edits, headers=other).status_code == 403
+    assert client.delete(path, headers=other).status_code == 403
+
+    #check that the original course remains unchanged
+    assert client.get(path).json() == course
+
+
+#test that a tutor cannot change course ownership
+def test_owner_cannot_transfer_course(client, tutor):
+    course = client.post("/courses/", json=payload, headers=tutor).json()
+    path = f"/courses/{course['id']}"
+
+    edits = dict(payload, tutor_id=99)
+
+    assert client.put(path, json=edits, headers=tutor).status_code == 422
+    assert client.get(path).json() == course
+
+
+#check that a course from the previous database survives two restarts
+def test_previous_database(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+
+    #recreate the previous course table
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE courses (id INTEGER PRIMARY KEY, "
+                   "name VARCHAR(100), description VARCHAR(255), "
+                   "price NUMERIC(10, 2), capacity INTEGER)")
+
+        db.execute("INSERT INTO courses VALUES (1, 'Art', NULL, 5, 12)")
+
+    db.close()
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{path}")
+
+    from app.main import app
+
+    #check that existing course data is preserved
+    for _ in range(2):
+        with TestClient(app) as client:
+            course = client.get("/courses/1").json()
+
+            assert course["name"] == "Art"
+            assert course["tutor_id"] is None

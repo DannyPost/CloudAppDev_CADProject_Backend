@@ -1,8 +1,10 @@
-fastapi
+fastapi>=0.115,<1
 uvicorn
-sqlalchemy
+sqlalchemy>=2.0,<3
 aiosqlite
 flake8
 pytest
 httpx2
 psycopg2-binary
+pydantic[email]>=2,<3
+pwdlib[argon2]>=0.2,<1
