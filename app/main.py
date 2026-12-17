@@ -1,6 +1,6 @@
 #Course Ready Backend
 #Reference: CAD_backend_app-with-rds
-#CAD_backend_app-main/app/main.py
+#CAD_backend_app-main main.py
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import auth, models, schemas
+from . import auth, bookings, models, schemas
 from .database import get_db, lifespan
 
 
@@ -141,7 +141,7 @@ def my_courses(tutor: models.User = Depends(auth.require_tutor),
 
 
 #find a course by its ID
-def find_course(course_id: int, db: Session = Depends(get_db)):
+def find_course(course_id: schemas.RecordId, db: Session = Depends(get_db)):
 
     course = db.get(models.Course, course_id)
 
@@ -152,13 +152,20 @@ def find_course(course_id: int, db: Session = Depends(get_db)):
 
 
 #only the tutor who created a course can change or delete it
-def owned_course(tutor: models.User = Depends(auth.require_tutor),
-                 course: models.Course = Depends(find_course)):
+def check_owner(tutor: models.User, course: models.Course):
 
     if course.tutor_id != tutor.id:
         raise HTTPException(403, "Only the owner can manage this course")
 
     return course
+
+
+#lock the course before checking its bookings for an edit or deletion
+def owned_course(course_id: schemas.RecordId,
+                 tutor: models.User = Depends(auth.require_tutor),
+                 db: Session = Depends(get_db)):
+    course = bookings.lock_course(db, course_id)
+    return check_owner(tutor, course)
 
 
 #READ - Get a single course by ID
@@ -172,6 +179,15 @@ def read_course(course: models.Course = Depends(find_course)):
 def update_course(course: schemas.CourseCreate,
                   record: models.Course = Depends(owned_course),
                   db: Session = Depends(get_db)):
+
+    if course.capacity != record.capacity:
+        confirmed = bookings.confirmed_count(db, record.id)
+        if course.capacity < confirmed:
+            raise HTTPException(409, "Capacity below confirmed bookings")
+
+        if course.capacity > record.capacity:
+            places = course.capacity - confirmed
+            bookings.promote_waitlist(db, record.id, places)
 
     for field, value in course.model_dump().items():
         setattr(record, field, value)
@@ -187,7 +203,52 @@ def update_course(course: schemas.CourseCreate,
 def delete_course(record: models.Course = Depends(owned_course),
                   db: Session = Depends(get_db)):
 
+    if db.query(models.Booking).filter_by(course_id=record.id).first():
+        raise HTTPException(409, "Cannot delete a course with bookings")
+
     db.delete(record)
     db.commit()
 
     return {"message": "Course deleted successfully"}
+
+
+#public availability for the course details page
+@app.get("/courses/{course_id}/availability",
+         response_model=schemas.Availability)
+def course_availability(course_id: schemas.RecordId,
+                        db: Session = Depends(get_db)):
+    return bookings.availability(db, course_id)
+
+
+#only the course owner can view the class list
+@app.get("/courses/{course_id}/bookings",
+         response_model=list[schemas.RosterEntry])
+def course_bookings(tutor: models.User = Depends(auth.require_tutor),
+                    course: models.Course = Depends(find_course),
+                    db: Session = Depends(get_db)):
+    check_owner(tutor, course)
+    return bookings.roster(db, course.id)
+
+
+#book a place or join the waiting list if requested
+@app.post("/bookings/", response_model=schemas.Booking, status_code=201)
+def create_booking(data: schemas.BookingCreate,
+                   student: models.User = Depends(auth.require_student),
+                   db: Session = Depends(get_db)):
+    return bookings.create_booking(db, student.id, data)
+
+
+#list the signed-in student's bookings
+@app.get("/bookings/mine", response_model=list[schemas.Booking])
+def my_bookings(student: models.User = Depends(auth.require_student),
+                db: Session = Depends(get_db)):
+    return bookings.student_bookings(db, student.id)
+
+
+#cancel a confirmed booking or leave a waiting list
+@app.delete("/bookings/{booking_id}")
+def cancel_booking(booking_id: schemas.RecordId,
+                   student: models.User = Depends(auth.require_student),
+                   db: Session = Depends(get_db)):
+    bookings.cancel_booking(db, student.id, booking_id)
+    return {"message": "Booking cancelled"}

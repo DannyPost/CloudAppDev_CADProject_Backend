@@ -122,3 +122,11 @@ def require_tutor(user: models.User = Depends(current_user)):
         raise HTTPException(403, "Tutor account required")
 
     return user
+
+
+#use the same role check as require_tutor for student bookings
+def require_student(user: models.User = Depends(current_user)):
+    if user.role != "student":
+        raise HTTPException(403, "Student account required")
+
+    return user

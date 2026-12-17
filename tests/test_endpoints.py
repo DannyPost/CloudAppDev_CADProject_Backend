@@ -1,6 +1,6 @@
 #Automated endpoint tests for Course Ready
 #Reference: CAD_backend_app-with-rds
-#CAD_backend_app-main/tests/test_endpoints.py
+#CAD_backend_app-main test_endpoints.py
 
 import sqlite3
 
@@ -103,8 +103,8 @@ def test_guests_cannot_manage_courses(client):
     assert client.get("/courses/mine").status_code == 401
 
 
-#test that students can only browse courses
-def test_students_can_only_browse(client, tutor, sign_in):
+#test that students can view courses but cannot manage them
+def test_students_cannot_manage_courses(client, tutor, sign_in):
 
     #create a course using a tutor account
     course = client.post("/courses/", json=payload, headers=tutor).json()

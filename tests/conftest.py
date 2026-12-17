@@ -1,6 +1,6 @@
 #test configuration for Course Ready
 #Reference: CAD_backend_app-with-rds
-#CAD_backend_app-main/tests/test_endpoints.py
+#CAD_backend_app-main test_endpoints.py
 
 import pytest
 from fastapi.testclient import TestClient

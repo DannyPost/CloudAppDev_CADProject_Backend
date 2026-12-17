@@ -1,7 +1,7 @@
 #database connection and session management for Course Ready
 
 #reference: CAD_backend_app-with-rds
-#CAD_backend_app-main/app/database.py
+#CAD_backend_app-main database.py
 
 from contextlib import asynccontextmanager
 from os import environ

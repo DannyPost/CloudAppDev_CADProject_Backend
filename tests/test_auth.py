@@ -1,6 +1,6 @@
 #test registration, login and logout
 #reference for the test client
-#module example in CAD_backend_app-main/tests/test_endpoints.py
+#module example in CAD_backend_app-main test_endpoints.py
 
 from hashlib import sha256
 
