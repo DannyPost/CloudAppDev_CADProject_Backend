@@ -39,7 +39,7 @@ def test_course_lifecycle(client, tutor):
     course = response.json()
     path = f"/courses/{course['id']}"
 
-    assert course == dict(payload, id=course["id"], tutor_id=owner)
+    assert course == dict(payload, id=course["id"], tutor_id=owner, payment_mode="both")
 
     #READ - Retrieve an individual course
     assert client.get(path).json() == course

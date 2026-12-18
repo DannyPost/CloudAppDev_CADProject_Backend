@@ -30,13 +30,31 @@ def initialise_tables(engine):
         #retrieve existing columns from the courses table
         columns = inspect(connection).get_columns("courses")
 
-        if "tutor_id" not in {column["name"] for column in columns}:
+        names = {column["name"] for column in columns}
+        if "tutor_id" not in names:
 
             #keep older courses without assigning them to a tutor
             connection.exec_driver_sql(
                 "ALTER TABLE courses ADD COLUMN tutor_id INTEGER "
                 "REFERENCES users(id)"
             )
+
+        if "payment_mode" not in names:
+            connection.exec_driver_sql(
+                "ALTER TABLE courses ADD COLUMN payment_mode VARCHAR(6) "
+                "NOT NULL DEFAULT 'both'"
+            )
+
+        #copy active bookings from the previous release once, preserving the original price
+        #the original table did not have a creation date
+        connection.exec_driver_sql(
+            "INSERT INTO booking_records (booking_id, course_id, course_name, student_id, "
+            "tutor_id, price_at_booking, payment_mode) "
+            "SELECT b.id, c.id, c.name, b.student_id, c.tutor_id, b.price_at_booking, c.payment_mode "
+            "FROM bookings b JOIN courses c ON c.id = b.course_id "
+            "WHERE NOT EXISTS (SELECT 1 FROM booking_records r WHERE r.booking_id = b.id) "
+            "ON CONFLICT (booking_id) DO NOTHING"
+        )
 
 
 #manage database startup and shutdown

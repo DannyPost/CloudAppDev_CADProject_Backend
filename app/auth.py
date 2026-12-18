@@ -7,6 +7,7 @@
 #Week 8 AWS RDS adapted for creating this code
 
 from hashlib import sha256
+from os import environ
 from secrets import token_urlsafe
 from time import time
 
@@ -128,5 +129,15 @@ def require_tutor(user: models.User = Depends(current_user)):
 def require_student(user: models.User = Depends(current_user)):
     if user.role != "student":
         raise HTTPException(403, "Student account required")
+
+    return user
+
+
+#assign reporting access to one existing account through server settings
+def require_admin(user: models.User = Depends(current_user)):
+    account_id = environ.get("ADMIN_USER_ID", "").strip()
+    email = environ.get("ADMIN_EMAIL", "").strip().lower()
+    if not account_id or not email or str(user.id) != account_id or user.email != email:
+        raise HTTPException(403, "Administrator access required")
 
     return user

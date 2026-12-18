@@ -1,12 +1,14 @@
 #course bookings and the waiting list
 #query and transaction pattern from CAD_backend_app-main main.py
 
+from time import time
+
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import schemas
-from .models import Booking, Course, User
+from .models import Booking, BookingRecord, Course, Interest, User
 
 
 #only one request at a time can allocate or release places on this course
@@ -99,6 +101,15 @@ def create_booking(db: Session, student_id: int, data: schemas.BookingCreate):
     db.add(booking)
     #get the new id before releasing the course lock
     db.flush()
+
+    #capture the price and payment choice even if the course changes later
+    db.add(BookingRecord(
+        booking_id=booking.id, student_id=student_id, tutor_id=course.tutor_id,
+        course_id=course.id, course_name=course.name, price_at_booking=course.price,
+        payment_mode=course.payment_mode, created_at=int(time()),
+    ))
+    db.query(Interest).filter_by(course_id=course.id, student_id=student_id).delete()
+
     result = schemas.Booking(
         id=booking.id, course_id=course.id, course_name=course.name,
         status=booking.status, price_at_booking=booking.price_at_booking,
@@ -133,6 +144,13 @@ def cancel_booking(db: Session, student_id: int, booking_id: int):
     booking = own_booking.populate_existing().first()
     if booking is None:
         raise HTTPException(404, "Booking not found")
+
+    #online payments are simulated, cash needs a separate refund confirmation
+    record = db.get(BookingRecord, booking.id)
+    record.cancelled_at = int(time())
+    record.cancelled_from = booking.status
+    if record.method == "online":
+        record.refunded_at = record.cancelled_at
 
     db.delete(booking)
     if booking.status == "confirmed":

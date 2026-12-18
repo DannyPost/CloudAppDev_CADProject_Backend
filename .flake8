@@ -1,0 +1,4 @@
+[flake8]
+max-line-length = 105
+#keep the existing comment style used throughout CourseReady
+extend-ignore = E265

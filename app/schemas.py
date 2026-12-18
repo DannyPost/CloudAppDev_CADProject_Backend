@@ -15,6 +15,7 @@ Name = Annotated[str, StringConstraints(
 )]
 
 Role = Literal["student", "tutor"]
+PaymentMode = Literal["online", "cash", "both"]
 
 
 #schema for registering a student or tutor
@@ -60,6 +61,7 @@ class CourseCreate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     capacity: int = Field(strict=True, gt=0, le=2147483647)
+    payment_mode: PaymentMode = "both"
 
 
 #schema for reading and returning a course
@@ -110,3 +112,73 @@ class Availability(BaseModel):
     confirmed: int
     available: int
     waitlisted: int
+
+
+#payment details come from the stored booking, never from a submitted amount
+class PaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: Literal["cash", "online"]
+
+
+class Receipt(BaseModel):
+    reference: str
+    booking_id: int
+    course_name: str
+    amount: Decimal
+    currency: Literal["EUR"] = "EUR"
+    method: Literal["cash", "online"]
+    simulated: bool
+    payment_status: Literal["paid", "refunded", "refund_pending"]
+    paid_at: int
+    refunded_at: int | None
+
+
+class HistoryItem(BaseModel):
+    booking_id: int
+    course_id: int
+    course_name: str
+    price_at_booking: Decimal
+    status: Literal["confirmed", "waitlisted", "cancelled"]
+    payment_mode: PaymentMode
+    payment_status: Literal["unpaid", "paid", "free", "void", "refund_pending", "refunded"]
+    method: Literal["cash", "online"] | None
+    created_at: int | None
+    paid_at: int | None
+    cancelled_at: int | None
+    cancelled_from: BookingStatus | None
+    refunded_at: int | None
+
+
+class TutorHistoryItem(HistoryItem):
+    student_id: int
+    student_name: str
+
+
+class InterestItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    course_id: int
+    course_name: str
+    created_at: int
+
+
+class AdminSummary(BaseModel):
+    students: int
+    tutors: int
+    courses: int
+    confirmed: int
+    waitlisted: int
+    cancelled: int
+    interests: int
+    pending_cash_refunds: int
+
+
+class PendingRefund(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    booking_id: int
+    tutor_id: int | None
+    course_name: str
+    price_at_booking: Decimal
+    cancelled_at: int

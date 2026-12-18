@@ -2,18 +2,50 @@
 #Reference: CAD_backend_app-with-rds
 #CAD_backend_app-main main.py
 
+import logging
+from os import environ
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
-from . import auth, bookings, models, schemas
+from . import auth, bookings, management, models, payments, schemas
 from .database import get_db, lifespan
 
 
 #create FastAPI application
 app = FastAPI(title="CourseReady API", lifespan=lifespan)
+app.include_router(payments.router)
+app.include_router(management.router)
+
+
+#Week 8 main.py lines 22-29, allow only the configured frontend origins
+local_origins = ("http://localhost:5173,http://127.0.0.1:5173,"
+                 "http://localhost:3000,http://127.0.0.1:3000")
+origins = environ.get("FRONTEND_ORIGINS", local_origins).split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip().rstrip("/") for origin in origins if origin.strip() not in ("", "*")],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],
+)
+
+
+#Week 9 logging, use the route template so search terms and submitted values stay private
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("courseready")
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    response = await call_next(request)
+    route = request.scope.get("route")
+    logger.info("%s %s %s", request.method, getattr(route, "path", "unmatched"), response.status_code)
+    if "authorization" in request.headers or request.url.path in ("/login", "/register"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 #handle validation errors
@@ -189,7 +221,12 @@ def update_course(course: schemas.CourseCreate,
             places = course.capacity - confirmed
             bookings.promote_waitlist(db, record.id, places)
 
-    for field, value in course.model_dump().items():
+    values = course.model_dump()
+    #older clients may edit a course without sending its payment mode
+    if "payment_mode" not in course.model_fields_set:
+        values.pop("payment_mode")
+
+    for field, value in values.items():
         setattr(record, field, value)
 
     db.commit()

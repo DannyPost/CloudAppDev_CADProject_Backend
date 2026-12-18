@@ -12,6 +12,10 @@ def client(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path}/test.db"
     monkeypatch.setenv("DATABASE_URL", url)
 
+    #keep local deployment settings out of the access and browser tests
+    for name in ("ADMIN_USER_ID", "ADMIN_EMAIL", "FRONTEND_ORIGINS"):
+        monkeypatch.delenv(name, raising=False)
+
     from app.main import app
 
     with TestClient(app) as test_client:
